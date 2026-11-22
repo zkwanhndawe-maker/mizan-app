@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مِيزان - الإدارة المالية والفواتير الذكية</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #1e293b;
+            --green: #10b981;
+            --red: #ef4444;
+            --border: #e2e8f0;
+        }
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: var(--bg); color: var(--text); margin: 0; padding: 16px; }
+        .container { max-width: 960px; margin: 0 auto; }
+
+        header {
+            display: flex; flex-wrap: wrap; justify-content: space-between;
+            align-items: center; gap: 12px; margin-bottom: 18px;
+        }
+        header h1 { margin: 0; color: var(--primary); font-size: 25px; }
+        .header-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+        /* تبويبات التنقل */
+        .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+        .tab-btn {
+            flex: 1; padding: 12px; border-radius: 10px; border: 1px solid var(--border);
+            background: #fff; color: var(--text); font-weight: bold; cursor: pointer;
+        }
+        .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+        .stats-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 14px; margin-bottom: 20px;
+        }
+        .stat-card {
+            background: var(--card); padding: 18px; border-radius: 12px;
+            border: 1px solid var(--border); box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+        }
+        .stat-card h3 { margin: 0 0 8px 0; font-size: 14px; color: #64748b; }
+        .stat-card .amount { font-size: 23px; font-weight: bold; }
+        .income-text { color: var(--green); }
+        .expense-text { color: var(--red); }
+
+        .card {
+            background: var(--card); padding: 18px; border-radius: 12px;
+            border: 1px solid var(--border); margin-bottom: 20px;
+        }
+        .card-title { margin: 0 0 14px 0; font-size: 16px; color: var(--text); }
+
+        .form-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 10px;
+        }
+        input, select, button {
+            padding: 11px 12px; border-radius: 8px; border: 1px solid var(--border);
+            font-size: 14px; background: #fff; color: var(--text);
+        }
+        button {
+            background: var(--primary); color: #fff; border: none;
+            font-weight: bold; cursor: pointer; transition: 0.2s;
+        }
+        button:hover { background: #1d4ed8; }
+        .btn-dark { background: #0f172a; }
+        .btn-green { background: var(--green); }
+
+        .analytics-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 16px; margin-bottom: 20px;
+        }
+        .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; text-align: right; min-width: 500px; }
+        th, td { padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 14px; }
+        th { background: #f1f5f9; color: #475569; }
+        .delete-btn { background: #fee2e2; color: var(--red); padding: 6px 10px; font-size: 12px; border-radius: 6px; }
+        .empty-msg { text-align: center; padding: 24px; color: #94a3b8; font-size: 14px; }
+
+        /* تصميم الفاتورة الرسمية */
+        .invoice-preview {
+            border: 2px solid #cbd5e1; border-radius: 12px; padding: 24px;
+            background: #fff; margin-top: 16px;
+        }
+        .inv-header {
+            display: flex; justify-content: space-between; align-items: flex-start;
+            border-bottom: 2px solid #f1f5f9; padding-bottom: 16px; margin-bottom: 16px;
+        }
+        .inv-total {
+            text-align: left; font-size: 20px; font-weight: bold;
+            color: var(--primary); margin-top: 16px;
+        }
+        .hidden { display: none; }
+
+        @media print {
+            body { background: #fff; padding: 0; }
+            .no-print { display: none !important; }
+            .card, .stat-card, .invoice-preview { box-shadow: none; border: 1px solid #cbd5e1; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header class="no-print">
+        <h1>مِيزان <span style="font-size: 14px; color: #64748b; font-weight: normal;">| الإدارة المالية والفواتير</span></h1>
+        <div class="header-actions">
+            <select id="currency-select">
+                <option value="$">دولار ($)</option>
+                <option value="ل.س">ليرة سورية (ل.س)</option>
+                <option value="ر.س">ريال سعودي (ر.س)</option>
+                <option value="د.إ">درهم إماراتي (د.إ)</option>
+                <option value="€">يورو (€)</option>
+            </select>
+            <button type="button" class="btn-dark" onclick="window.print()">طباعة / PDF</button>
+        </div>
+    </header>
+
+    <div class="tabs no-print">
+        <button class="tab-btn active" id="tab-dashboard" onclick="switchTab('dashboard')">لوحة الأرباح والمصاريف</button>
+        <button class="tab-btn" id="tab-invoices" onclick="switchTab('invoices')">إصدار فاتورة لعميل</button>
+    </div>
+
+    <!-- القسم الأول: لوحة الأرباح والمصاريف -->
+    <div id="section-dashboard">
+        <div class="stats-grid">
+            <div class="stat-card">
+                <h3>إجمالي الإيرادات</h3>
+                <div class="amount income-text" id="total-income">0.00 $</div>
+            </div>
+            <div class="stat-card">
+                <h3>إجمالي المصاريف</h3>
+                <div class="amount expense-text" id="total-expense">0.00 $</div>
+            </div>
+            <div class="stat-card">
+                <h3>صافي الربح</h3>
+                <div class="amount" id="net-profit">0.00 $</div>
+            </div>
+        </div>
+
+        <div class="card no-print">
+            <h2 class="card-title">إضافة حركة مالية سريعة</h2>
+            <form id="transaction-form" class="form-grid">
+                <select id="type" required>
+                    <option value="income">إيراد (+)</option>
+                    <option value="expense">مصروف (-)</option>
+                </select>
+                <input type="text" id="desc" placeholder="الوصف (مثال: إعلان ممول)" required>
+                <select id="category">
+                    <option value="مبيعات">مبيعات / خدمات</option>
+                    <option value="تسويق">تسويق وإعلانات</option>
+                    <option value="تشغيل">مصاريف تشغيل</option>
+                    <option value="اشتراكات">أدوات واشتراكات</option>
+                    <option value="أخرى">أخرى</option>
+                </select>
+                <input type="number" id="amount" placeholder="المبلغ" step="0.01" min="0.01" required>
+                <button type="submit">+ إضافة</button>
+            </form>
+        </div>
+
+        <div class="analytics-grid">
+            <div class="card">
+                <h2 class="card-title">توزيع المصاريف</h2>
+                <canvas id="expensesChart" height="210"></canvas>
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">سجل العمليات</h2>
+                <div class="filter-bar no-print">
+                    <select id="filter-type">
+                        <option value="all">كل الأنواع</option>
+                        <option value="income">إيرادات فقط</option>
+                        <option value="expense">مصاريف فقط</option>
+                    </select>
+                    <select id="filter-category">
+                        <option value="all">كل التصنيفات</option>
+                        <option value="مبيعات">مبيعات / خدمات</option>
+                        <option value="تسويق">تسويق وإعلانات</option>
+                        <option value="تشغيل">مصاريف تشغيل</option>
+                        <option value="اشتراكات">أدوات واشتراكات</option>
+                        <option value="أخرى">أخرى</option>
+                    </select>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>النوع</th>
+                                <th>الوصف</th>
+                                <th>التصنيف</th>
+                                <th>المبلغ</th>
+                                <th class="no-print">إجراء</th>
+                            </tr>
+                        </thead>
+                        <tbody id="transactions-list"></tbody>
+                    </table>
+                    <div id="empty-state" class="empty-msg">لا توجد عمليات مسجلة حالياً.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- القسم الثاني: إصدار فاتورة احترافية -->
+    <div id="section-invoices" class="hidden">
+        <div class="card no-print">
+            <h2 class="card-title">بيانات الفاتورة الجديدة</h2>
+            <div class="form-grid" style="margin-bottom: 12px;">
+                <input type="text" id="biz-name" placeholder="اسم مشروعك / شركتك">
+                <input type="text" id="biz-phone" placeholder="رقم هاتفك للتواصل">
+            </div>
+            <form id="invoice-form" class="form-grid">
+                <input type="text" id="client-name" placeholder="اسم العميل" required>
+                <input type="text" id="service-name" placeholder="الخدمة أو المنتج" required>
+                <input type="number" id="inv-amount" placeholder="المبلغ الإجمالي" step="0.01" min="0.01" required>
+                <button type="submit" class="btn-green">إنشاء الفاتورة وتسجيلها كإيراد</button>
+            </form>
+        </div>
+
+        <div id="invoice-box" class="invoice-preview hidden">
+            <div class="inv-header">
+                <div>
+                    <h2 style="margin:0; color: var(--primary);" id="prev-biz-name">اسم المشروع</h2>
+                    <p style="margin:4px 0 0; color:#64748b; font-size:13px;" id="prev-biz-phone"></p>
+                </div>
+                <div style="text-align: left;">
+                    <strong style="font-size:18px;">فاتورة مبيعات</strong>
+                    <div style="color:#64748b; font-size:13px;" id="prev-inv-date"></div>
+                    <div style="color:#64748b; font-size:13px;" id="prev-inv-num"></div>
+                </div>
+            </div>
+
+            <p style="margin-bottom: 16px;"><strong>مُوجّهة إلى العميل:</strong> <span id="prev-client"></span></p>
+
+            <table style="min-width: 100%;">
+                <thead>
+                    <tr>
+                        <th>البيان / الخدمة</th>
+                        <th>المبلغ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td id="prev-service"></td>
+                        <td id="prev-amount" style="font-weight:bold;"></td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="inv-total">الإجمالي المستحق: <span id="prev-total"></span></div>
+
+            <div class="no-print" style="margin-top: 18px; text-align: left;">
+                <button type="button" class="btn-dark" onclick="window.print()">حفظ كـ PDF / طباعة الفاتورة</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let transactions = JSON.parse(localStorage.getItem('mizan_transactions_v3')) || [];
+    let currency = localStorage.getItem('mizan_currency') || '$';
+    let bizInfo = JSON.parse(localStorage.getItem('mizan_biz')) || { name: '', phone: '' };
+
+    const currencySelect = document.getElementById('currency-select');
+    const filterType = document.getElementById('filter-type');
+    const filterCategory = document.getElementById('filter-category');
+    const form = document.getElementById('transaction-form');
+    const list = document.getElementById('transactions-list');
+    const emptyState = document.getElementById('empty-state');
+
+    document.getElementById('biz-name').value = bizInfo.name;
+    document.getElementById('biz-phone').value = bizInfo.phone;
+    currencySelect.value = currency;
+
+    function switchTab(tab) {
+        document.getElementById('section-dashboard').classList.toggle('hidden', tab !== 'dashboard');
+        document.getElementById('section-invoices').classList.toggle('hidden', tab !== 'invoices');
+        document.getElementById('tab-dashboard').classList.toggle('active', tab === 'dashboard');
+        document.getElementById('tab-invoices').classList.toggle('active', tab === 'invoices');
+    }
+
+    let chartInstance = null;
+    function renderChart(expenseByCategory) {
+        const ctx = document.getElementById('expensesChart').getContext('2d');
+        const labels = Object.keys(expenseByCategory);
+        const values = Object.values(expenseByCategory);
+
+        if (chartInstance) chartInstance.destroy();
+        chartInstance = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: labels.length ? labels : ['لا توجد مصاريف'],
+                datasets: [{
+                    data: values.length ? values : [1],
+                    backgroundColor: ['#ef4444', '#f59e0b', '#3b82f6', '#8b5cf6', '#64748b']
+                }]
+            },
+            options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
+        });
+    }
+
+    function formatMoney(num) {
+        return `${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+    }
+
+    function updateUI() {
+        let totalIncome = 0, totalExpense = 0;
+        const expenseByCategory = {};
+
+        transactions.forEach(t => {
+            if (t.type === 'income') totalIncome += t.amount;
+            else {
+                totalExpense += t.amount;
+                expenseByCategory[t.category] = (expenseByCategory[t.category] || 0) + t.amount;
+            }
+        });
+
+        const net = totalIncome - totalExpense;
+        document.getElementById('total-income').textContent = formatMoney(totalIncome);
+        document.getElementById('total-expense').textContent = formatMoney(totalExpense);
+
+        const netEl = document.getElementById('net-profit');
+        netEl.textContent = formatMoney(net);
+        netEl.style.color = net >= 0 ? 'var(--green)' : 'var(--red)';
+
+        const filtered = transactions.filter(t => {
+            const matchType = filterType.value === 'all' || t.type === filterType.value;
+            const matchCat = filterCategory.value === 'all' || t.category === filterCategory.value;
+            return matchType && matchCat;
+        });
+
+        list.innerHTML = '';
+        emptyState.style.display = filtered.length === 0 ? 'block' : 'none';
+
+        filtered.forEach(t => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td><strong style="color: ${t.type === 'income' ? 'var(--green)' : 'var(--red)'}">${t.type === 'income' ? 'إيراد' : 'مصروف'}</strong></td>
+                <td>${t.desc}</td>
+                <td>${t.category}</td>
+                <td style="font-weight: bold;">${formatMoney(t.amount)}</td>
+                <td class="no-print"><button class="delete-btn" onclick="deleteTransaction(${t.id})">حذف</button></td>
+            `;
+            list.appendChild(row);
+        });
+
+        renderChart(expenseByCategory);
+        localStorage.setItem('mizan_transactions_v3', JSON.stringify(transactions));
+        localStorage.setItem('mizan_currency', currency);
+    }
+
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        transactions.unshift({
+            id: Date.now(),
+            type: document.getElementById('type').value,
+            desc: document.getElementById('desc').value.trim(),
+            category: document.getElementById('category').value,
+            amount: parseFloat(document.getElementById('amount').value)
+        });
+        form.reset();
+        updateUI();
+    });
+
+    document.getElementById('invoice-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const bName = document.getElementById('biz-name').value.trim() || 'مشروعي التجاري';
+        const bPhone = document.getElementById('biz-phone').value.trim();
+        const cName = document.getElementById('client-name').value.trim();
+        const sName = document.getElementById('service-name').value.trim();
+        const amt = parseFloat(document.getElementById('inv-amount').value);
+
+        localStorage.setItem('mizan_biz', JSON.stringify({ name: bName, phone: bPhone }));
+
+        document.getElementById('prev-biz-name').textContent = bName;
+        document.getElementById('prev-biz-phone').textContent = bPhone ? `هاتف: ${bPhone}` : '';
+        document.getElementById('prev-inv-date').textContent = `التاريخ: ${new Date().toLocaleDateString('ar-EG')}`;
+        document.getElementById('prev-inv-num').textContent = `رقم الفاتورة: #${Math.floor(1000 + Math.random() * 9000)}`;
+        document.getElementById('prev-client').textContent = cName;
+        document.getElementById('prev-service').textContent = sName;
+        document.getElementById('prev-amount').textContent = formatMoney(amt);
+        document.getElementById('prev-total').textContent = formatMoney(amt);
+
+        document.getElementById('invoice-box').classList.remove('hidden');
+
+        transactions.unshift({
+            id: Date.now(),
+            type: 'income',
+            desc: `فاتورة: ${sName} (${cName})`,
+            category: 'مبيعات',
+            amount: amt
+        });
+        updateUI();
+    });
+
+    window.deleteTransaction = function(id) {
+        transactions = transactions.filter(t => t.id !== id);
+        updateUI();
+    };
+
+    currencySelect.addEventListener('change', (e) => { currency = e.target.value; updateUI(); });
+    filterType.addEventListener('change', updateUI);
+    filterCategory.addEventListener('change', updateUI);
+
+    updateUI();
+</script>
+
+</body>
+</html>
+
